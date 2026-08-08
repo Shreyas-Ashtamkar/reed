@@ -53,7 +53,7 @@ Because this rides on a hook the shell already calls, there's no wrapper process
 
 | Framework | Invocation |
 |---|---|
-| [Claude Code](https://claude.com/product/claude-code) (`claude`) | `claude -p --permission-mode auto --disallowedTools "..."` |
+| [Claude Code](https://claude.com/product/claude-code) (`claude`) | `claude -p --permission-mode auto --disallowedTools "..." --append-system-prompt "..."` |
 | [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli) (`copilot`) | `copilot -p "..." --allow-all-tools --deny-tool='shell(...)'` |
 | [opencode](https://opencode.ai) (`opencode`) | `opencode run --auto "..."` |
 
@@ -72,6 +72,8 @@ cp ~/.config/reed/reed.conf.example ~/.config/reed/reed.conf
 ```
 
 opencode's tool-permission denylist lives in its own config file, not CLI flags, so `reed` can't enforce the nuke-tools denylist for it the way it does for claude/copilot — harden the `permission.bash` rules in your [opencode config](https://opencode.ai/docs/permissions/) if you use it.
+
+Claude Code also gets a short (~50-word) system prompt via `--append-system-prompt`, telling it it's being invoked as a shell fallback agent rather than in an interactive session — this nudges it toward terse, terminal-appropriate answers. Copilot CLI and opencode have no CLI flag for an inline system prompt, so this isn't applied for them.
 
 ### Passing extra flags to the underlying CLI
 

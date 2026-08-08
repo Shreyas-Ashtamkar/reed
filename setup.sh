@@ -19,6 +19,11 @@ SUPPORTED_FRAMEWORKS=(claude copilot opencode)
 # this list, not the per-framework formatting below.
 NUKE_CMDS=("rm -rf" "rm -fr" "dd" "mkfs" "shutdown" "reboot" "poweroff" "halt" "git push --force" "git push -f")
 
+# Short context appended to whichever framework supports an inline system
+# prompt via a CLI flag. Not every framework does (see invoke_line) — only
+# add here, never widen this to a general prompt-editing feature.
+SYSTEM_PROMPT="You are reed, an AI agent invoked automatically when a shell command isn't found. Answer or act directly and concisely, as if replying inside a terminal. Prefer running the intended command over long explanations. You have full tool access; use it autonomously unless an action is destructive or irreversible."
+
 FISH_FUNC="$HOME/.config/fish/functions/fish_command_not_found.fish"
 ZSHRC="$HOME/.zshrc"
 BASHRC="$HOME/.bashrc"
@@ -131,7 +136,7 @@ invoke_line() {
     local fw="$1" args_expr="$2" extra="$3"
     case "$fw" in
         claude)
-            printf 'claude -p --permission-mode auto --disallowedTools "%s"%s -- "%s"' "$(nuke_list_claude)" "$extra" "$args_expr"
+            printf 'claude -p --permission-mode auto --disallowedTools "%s" --append-system-prompt "%s"%s -- "%s"' "$(nuke_list_claude)" "$SYSTEM_PROMPT" "$extra" "$args_expr"
             ;;
         copilot)
             printf 'copilot -p "%s" --allow-all-tools %s%s' "$args_expr" "$(nuke_list_copilot)" "$extra"
@@ -161,12 +166,22 @@ extra_args_str() {
 framework_caveat() {
     local fw="$1"
     case "$fw" in
+        copilot)
+            cat <<EOF
+Note: copilot has no CLI flag for an inline system prompt, so reed's
+"you're a shell fallback agent" context isn't applied for it (only claude
+supports this today).
+EOF
+            ;;
         opencode)
             cat <<EOF
 Note: opencode's tool denylist is configured in its own config file, not via
 CLI flags, so reed cannot enforce the nuke-tools denylist for it the way it
 does for claude/copilot. Consider hardening the "permission.bash" rules in
 your opencode config: https://opencode.ai/docs/permissions/
+Also note: opencode has no CLI flag for an inline system prompt either, so
+reed's "you're a shell fallback agent" context isn't applied for it (only
+claude supports this today).
 EOF
             ;;
     esac
