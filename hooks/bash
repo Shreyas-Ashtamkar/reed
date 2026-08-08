@@ -1,0 +1,6 @@
+# reed hook — dynamic, reads ~/.config/reed/reed.conf at call time.
+# Edit that file (or run ./configure.sh) to change framework/model/flags —
+# no need to reinstall this hook.
+command_not_found_handle() {
+    "$HOME/.config/reed/runner.sh" "$@"
+}
