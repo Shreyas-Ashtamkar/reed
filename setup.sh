@@ -339,6 +339,11 @@ uninstall_rc() {
 
 DRY_RUN=0
 ACTION="install"
+# FORCE has exactly one job: skip the pre-flight test gate below and
+# proceed regardless of whether the tests would have passed. It must not
+# grow into a general "skip other checks" flag (confirm(), idempotency
+# checks, framework validation, etc. all stay in effect under --force) — if
+# a future change wants to bypass one of those, give it its own flag.
 FORCE=0
 FRAMEWORK_OVERRIDE=""
 EXTRA_ARGS=()
@@ -368,6 +373,10 @@ for arg in "$@"; do
     esac
 done
 
+# The only place $FORCE is read. Under --force the tests are never invoked
+# at all (cheaper than running them and discarding a failure, and equally
+# valid per the flag's contract above) — everything after this block runs
+# exactly as it would without --force.
 if [[ "$FORCE" == 1 ]]; then
     echo "Skipping pre-flight tests (--force)."
 elif ! run_preflight_tests; then
