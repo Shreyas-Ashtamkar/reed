@@ -92,11 +92,13 @@ cd reed
 ./setup.sh
 ```
 
-`setup.sh` detects `$SHELL` and appends the matching hook to your config:
+`setup.sh` detects the shell you're *actually* running it from — the parent process, not just `$SHELL` (your login default, which can be stale: e.g. your login shell is fish, but you typed `bash` into your terminal and are now actively running bash — reed installs for bash) — and appends the matching hook to your config:
 
 - fish → `~/.config/fish/functions/fish_command_not_found.fish`
 - zsh  → `command_not_found_handler()` in `~/.zshrc`
 - bash → `command_not_found_handle()` in `~/.bashrc`
+
+If detection ever gets it wrong, force it with `./setup.sh --shell=fish` (or `zsh`/`bash`).
 
 Requires the [Claude Code CLI](https://claude.com/product/claude-code) (`claude`) installed and authenticated — `reed` just shells out to `claude -p`.
 

@@ -18,6 +18,8 @@ TESTS_SCRIPT="${REED_TESTS_SCRIPT:-$SCRIPT_DIR/tests/run.sh}"
 # is configured and more than one is found on PATH).
 SUPPORTED_FRAMEWORKS=(claude copilot opencode)
 
+SUPPORTED_SHELLS=(fish zsh bash)
+
 # Commands never allowed to auto-run — always requires explicit confirmation
 # from the user, regardless of the framework's "auto-approve" mode. Extend
 # this list, not the per-framework formatting below.
@@ -41,6 +43,8 @@ Usage: ./setup.sh [OPTION]
 Options:
   --framework=NAME   Use this framework instead of auto-detecting/configured
                       (one of: ${SUPPORTED_FRAMEWORKS[*]})
+  --shell=NAME        Install for this shell instead of auto-detecting
+                      (one of: ${SUPPORTED_SHELLS[*]})
   --list-frameworks   Show supported frameworks and which are installed
   --dry-run           Show what would change, without changing anything
   --uninstall         Remove the reed hook from your shell config
@@ -50,8 +54,10 @@ Options:
   --version           Print the reed version
   --help              Show this help text
 
-With no options, installs the hook into whichever shell \$SHELL points to
-(fish, zsh, or bash), after a single confirmation.
+With no options, installs the hook into whichever shell is actually running
+this script — detected from the parent process, not just \$SHELL (which is
+your login default and can be stale, e.g. if you run fish interactively but
+never ran chsh). Falls back to \$SHELL if that detection isn't possible.
 
 Before installing (--dry-run included), reed runs its own test suite
 (tests/run.sh) and refuses to proceed if it fails, so a broken checkout
@@ -74,7 +80,32 @@ See $CONFIG_FILE.example (created on first install) to persist a choice.
 EOF
 }
 
+# Detects the shell actually running this install, not the user's login
+# default: $SHELL is only set once at login and drifts from reality whenever
+# someone launches a different shell interactively (e.g. $SHELL says bash
+# because chsh was never run, but they've been living in fish for years).
+# Precedence: --shell=NAME override > the parent process (the shell that
+# invoked ./setup.sh, via `ps`) > $SHELL as a last-resort fallback for
+# contexts where the parent isn't a real interactive shell (cron, CI) or ps
+# is unavailable.
 detect_shell() {
+    if [[ -n "$SHELL_OVERRIDE" ]]; then
+        echo "$SHELL_OVERRIDE"
+        return
+    fi
+    if command -v ps >/dev/null 2>&1; then
+        local ppid_comm
+        ppid_comm="$(ps -p "$PPID" -o comm= 2>/dev/null | tr -d '[:space:]')"
+        ppid_comm="$(basename -- "$ppid_comm" 2>/dev/null)"
+        ppid_comm="${ppid_comm#-}" # login shells report as "-fish", "-zsh", etc.
+        local s
+        for s in "${SUPPORTED_SHELLS[@]}"; do
+            if [[ "$ppid_comm" == "$s" ]]; then
+                echo "$s"
+                return
+            fi
+        done
+    fi
     basename "${SHELL:-}"
 }
 
@@ -349,6 +380,7 @@ ACTION="install"
 # a future change wants to bypass one of those, give it its own flag.
 FORCE=0
 FRAMEWORK_OVERRIDE=""
+SHELL_OVERRIDE=""
 EXTRA_ARGS=()
 
 for arg in "$@"; do
@@ -359,6 +391,7 @@ for arg in "$@"; do
         --uninstall) ACTION="uninstall" ;;
         --force) FORCE=1 ;;
         --test|--check) run_preflight_tests; exit $? ;;
+        --shell=*) SHELL_OVERRIDE="${arg#--shell=}" ;;
         --framework=*) FRAMEWORK_OVERRIDE="${arg#--framework=}" ;;
         --list-frameworks)
             echo "Supported frameworks: ${SUPPORTED_FRAMEWORKS[*]}"
@@ -430,7 +463,7 @@ case "$shell_name" in
         ;;
     *)
         echo "Unsupported or undetected shell: '${shell_name:-unknown}' (\$SHELL=${SHELL:-unset})" >&2
-        echo "reed supports fish, zsh, and bash." >&2
+        echo "reed supports fish, zsh, and bash. If detection got this wrong, override with --shell=NAME." >&2
         exit 1
         ;;
 esac
