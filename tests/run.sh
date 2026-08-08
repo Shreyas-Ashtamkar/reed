@@ -338,6 +338,32 @@ assert_contains "$out" "test suite not found" "gate: missing tests script warns 
 assert_contains "$out" "Using framework" "gate: missing tests script does not block install preview"
 assert_eq "$rc" "0" "gate: missing tests script still exits 0"
 
+# --uninstall never runs the gate, even with a suite that would fail
+home="$(tmp_home)"
+out=$(REED_TESTS_SCRIPT="$fake_fail" HOME="$home" SHELL=/usr/bin/fish "$SETUP" --uninstall 2>&1); rc=$?
+assert_not_contains "$out" "fake suite" "gate: --uninstall never invokes the pre-flight suite"
+assert_not_contains "$out" "Pre-flight" "gate: --uninstall prints no pre-flight messaging at all"
+assert_contains "$out" "Nothing to uninstall" "gate: --uninstall proceeds normally with a failing suite present"
+assert_eq "$rc" "0" "gate: --uninstall exits 0 despite the (never-run) suite failing"
+
+home="$(tmp_home)"
+out=$(REED_TESTS_SCRIPT="$fake_fail" HOME="$home" SHELL=/usr/bin/fish "$SETUP" --dry-run --uninstall 2>&1); rc=$?
+assert_not_contains "$out" "fake suite" "gate: --dry-run --uninstall never invokes the pre-flight suite either"
+
+echo "== --test / --check standalone flags =="
+
+home="$(tmp_home)"
+out=$(REED_TESTS_SCRIPT="$fake_pass" HOME="$home" SHELL=/usr/bin/fish "$SETUP" --test 2>&1); rc=$?
+assert_contains "$out" "fake suite: all good" "--test: runs the (stubbed) suite and shows its output"
+assert_not_contains "$out" "Using framework" "--test: never proceeds to an install preview"
+assert_eq "$rc" "0" "--test: exits 0 when the suite passes"
+[[ ! -e "$home/.config" ]] && pass || fail "--test: made no filesystem changes under HOME"
+
+home="$(tmp_home)"
+out=$(REED_TESTS_SCRIPT="$fake_fail" HOME="$home" SHELL=/usr/bin/fish "$SETUP" --check 2>&1); rc=$?
+assert_contains "$out" "fake suite: boom" "--check: runs the (stubbed) suite and shows its output"
+assert_eq "$rc" "1" "--check: exits 1 when the suite fails"
+
 echo
 echo "== summary =="
 echo "PASS: $PASS  FAIL: $FAIL  SKIP: $SKIP"

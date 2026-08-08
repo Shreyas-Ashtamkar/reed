@@ -46,15 +46,18 @@ Options:
   --uninstall         Remove the reed hook from your shell config
   --force             Skip the pre-flight test suite (combine freely with
                       --dry-run)
+  --test, --check     Just run the pre-flight test suite and exit
   --version           Print the reed version
   --help              Show this help text
 
 With no options, installs the hook into whichever shell \$SHELL points to
 (fish, zsh, or bash), after a single confirmation.
 
-Before installing or uninstalling (--dry-run included), reed runs its own
-test suite (tests/run.sh) and refuses to proceed if it fails, so a broken
-checkout can't silently install a broken hook. Pass --force to skip this.
+Before installing (--dry-run included), reed runs its own test suite
+(tests/run.sh) and refuses to proceed if it fails, so a broken checkout
+can't silently install a broken hook. Pass --force to skip this.
+--uninstall never runs the test suite — removing the hook is low-risk and
+shouldn't be blocked by an unrelated test failure.
 
 Any other --flag not listed above is passed through verbatim and baked into
 the generated hook's CLI invocation, e.g.:
@@ -355,6 +358,7 @@ for arg in "$@"; do
         --dry-run) DRY_RUN=1 ;;
         --uninstall) ACTION="uninstall" ;;
         --force) FORCE=1 ;;
+        --test|--check) run_preflight_tests; exit $? ;;
         --framework=*) FRAMEWORK_OVERRIDE="${arg#--framework=}" ;;
         --list-frameworks)
             echo "Supported frameworks: ${SUPPORTED_FRAMEWORKS[*]}"
@@ -376,12 +380,16 @@ done
 # The only place $FORCE is read. Under --force the tests are never invoked
 # at all (cheaper than running them and discarding a failure, and equally
 # valid per the flag's contract above) — everything after this block runs
-# exactly as it would without --force.
-if [[ "$FORCE" == 1 ]]; then
-    echo "Skipping pre-flight tests (--force)."
-elif ! run_preflight_tests; then
-    echo "Pre-flight tests failed. Aborting. Pass --force to skip this check." >&2
-    exit 1
+# exactly as it would without --force. Only gates installs (dry-run
+# included) — --uninstall is a low-risk removal and shouldn't be blocked by
+# an unrelated test failure.
+if [[ "$ACTION" == "install" ]]; then
+    if [[ "$FORCE" == 1 ]]; then
+        echo "Skipping pre-flight tests (--force)."
+    elif ! run_preflight_tests; then
+        echo "Pre-flight tests failed. Aborting. Pass --force to skip this check." >&2
+        exit 1
+    fi
 fi
 
 if [[ "${#EXTRA_ARGS[@]}" -gt 0 ]]; then

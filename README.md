@@ -102,11 +102,12 @@ Requires the [Claude Code CLI](https://claude.com/product/claude-code) (`claude`
 
 Nothing is installed as your login shell. `reed` is not a binary in `$PATH`; it's a function inside the shell you already have.
 
-Before installing or uninstalling (`--dry-run` included), `setup.sh` runs its own test suite (`tests/run.sh`) and refuses to proceed if it fails — a broken checkout can't silently install a broken hook. Pass `--force` to skip this (safe to combine with `--dry-run`):
+Before installing (`--dry-run` included), `setup.sh` runs its own test suite (`tests/run.sh`) and refuses to proceed if it fails — a broken checkout can't silently install a broken hook. Pass `--force` to skip this (safe to combine with `--dry-run`); `--uninstall` never runs it, since removing the hook is low-risk. Run `./setup.sh --test` (or `--check`) to just run the suite without installing anything:
 
 ```bash
 ./setup.sh --force
 ./setup.sh --dry-run --force
+./setup.sh --test
 ```
 
 ### fish, by hand
