@@ -33,26 +33,20 @@ The whole project is currently the single `setup.sh` script plus `README.md`.
 
 ## Testing changes
 
-There's no test suite. Verify changes by running the script with a forced `$SHELL` and `--dry-run`, e.g.:
+`tests/run.sh` is the test suite — pure bash, no external framework (bats etc. would be a new dependency; the config-format decision above already rejected that trade-off once). Run it after any change to `setup.sh`:
+
+```bash
+bash tests/run.sh
+```
+
+It's a black-box suite against `setup.sh`: syntax check, CLI surface (`--help`/`--version`/`--list-frameworks`), framework selection precedence (tested with a **restricted `$PATH`** containing fake stub binaries, not whatever happens to be installed on the dev machine), dry-run content per shell×framework combination, real install/uninstall round trips with idempotency and config-example non-clobber checks, and — the category that matters most — **runtime argument forwarding**, by sourcing the actually-generated hook file in a real fish/bash/zsh process with a stubbed framework function and asserting on what arrives. Printed heredoc output is not proof a generated hook is *correct*; a real bug (a literal backslash baked into `$argv`) only showed up once a generated hook was sourced and run, which is why that category exists and should be extended, not skipped, when touching `invoke_line` or a block generator. fish/zsh-specific tests skip (not fail) if that shell isn't installed in the environment running the suite.
+
+For quick one-off checks while iterating, the manual `--dry-run` invocations still work and are faster than the full suite:
 
 ```bash
 SHELL=/usr/bin/fish ./setup.sh --dry-run
-SHELL=/usr/bin/zsh ./setup.sh --dry-run
-SHELL=/usr/bin/bash ./setup.sh --dry-run
 SHELL=/usr/bin/fish ./setup.sh --dry-run --framework=copilot
-SHELL=/usr/bin/fish ./setup.sh --dry-run --framework=opencode
-./setup.sh --list-frameworks
 bash -n setup.sh   # syntax check
-```
-
-Printed heredoc output isn't proof the generated hook is *correct* — arg-forwarding bugs (e.g. a literal backslash baked into `$argv`) only show up when the hook actually runs. After touching `invoke_line` or a block generator, source the generated file in the real shell and call the hook function with a stubbed-out framework command:
-
-```bash
-fish -c '
-source ~/.config/fish/functions/fish_command_not_found.fish
-function claude; echo "CALLED WITH: $argv"; end
-fish_command_not_found not-a-real-command --with args
-'
 ```
 
 To test a real install/uninstall round-trip without touching your actual dotfiles, override `$HOME` too:

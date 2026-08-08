@@ -115,6 +115,14 @@ end
 
 That's the entire integration for fish users. `reed`'s installer does this for you, plus the bash/zsh equivalents — see `NUKE_TOOLS` in `setup.sh` for the full denylist.
 
+## Development
+
+```bash
+bash tests/run.sh
+```
+
+Runs the test suite — a black-box bash script with no external dependencies. See the "Testing changes" section in `CLAUDE.md` for what it covers.
+
 ## Status
 
 Early and experimental. The fish hook is the primary target and the most seamless; bash/zsh support relies on their respective `command_not_found` mechanisms, which are close but not perfectly equivalent (e.g. behavior inside pipelines differs). Issues and PRs welcome.
