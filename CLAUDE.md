@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-`reed` is not a shell implementation. It's a tiny installer (`setup.sh`) that hooks `claude -p` into the user's *existing* shell (fish, zsh, or bash) via that shell's native command-not-found mechanism. When a typed command doesn't resolve on `$PATH`/builtins/aliases, the shell's own hook fires and forwards the input to `claude -p` instead of printing "command not found." Everything else about the user's shell — config, plugins, prompt, aliases — is untouched; `reed` never intercepts commands that do resolve.
+`reed` is not a shell implementation. It's a tiny installer (`setup.sh`) that hooks an AI CLI (`claude`, `copilot`, or `opencode`) into the user's *existing* shell (fish, zsh, or bash) via that shell's native command-not-found mechanism. When a typed command doesn't resolve on `$PATH`/builtins/aliases, the shell's own hook fires and forwards the input to the configured AI CLI instead of printing "command not found." Everything else about the user's shell — config, plugins, prompt, aliases — is untouched; `reed` never intercepts commands that do resolve.
 
 The whole project is currently the single `setup.sh` script plus `README.md`.
 
@@ -18,8 +18,17 @@ The whole project is currently the single `setup.sh` script plus `README.md`.
 - bash/zsh installs are wrapped in `# >>> reed >>> ... # <<< reed <<<` marker comments so `--uninstall` can cleanly `sed` the block back out. fish's uninstall just deletes the whole function file, since that file's sole purpose is the hook.
 - `install_*`/`uninstall_*` functions always print what they're about to do (the exact block/path) *before* prompting — `--dry-run` reuses this same print path and simply exits before the confirmation, so dry-run output and real-run preview output can't drift apart.
 - Exactly one `confirm()` call per invocation is a deliberate constraint — don't add further prompts inside the install/uninstall paths.
-- Idempotency: install checks for an existing hook (grep for `claude -p` in the fish func file, or the marker in rc files) and exits early without prompting; uninstall does the analogous check for absence.
-- The installed hook invokes `claude -p --permission-mode auto`, so Claude runs autonomously instead of prompting per-step (interactive prompts don't work from a non-interactive shell hook anyway). `NUKE_TOOLS` (top of `setup.sh`) is passed via `--disallowedTools` to carve out an exception list — destructive/irreversible commands (`rm -rf`, `dd`, `mkfs`, `shutdown`/`reboot`/`poweroff`/`halt`, force-pushes) stay blocked even in auto mode. It's a single shared variable interpolated into all three block generators (`fish_block`, `rc_block`, `zsh_block`) — extend that list, not each block individually.
+- Idempotency: install checks for an existing hook (grep for `^# reed hook` in the fish func file, or the `# >>> reed >>>` marker in rc files) and exits early without prompting; uninstall does the analogous check for absence. Switching frameworks on an already-installed shell requires `--uninstall` then reinstall — there's no in-place framework swap.
+- The installed hook invokes the selected framework's non-interactive/auto-approve mode, so it runs autonomously instead of prompting per-step (interactive prompts don't work from a non-interactive shell hook anyway). `NUKE_CMDS` (top of `setup.sh`) is a shared array of destructive command stems (`rm -rf`, `dd`, `mkfs`, `shutdown`/`reboot`/`poweroff`/`halt`, force-pushes) — extend that array, not the per-framework formatting. `nuke_list_claude`/`nuke_list_copilot` render it into each framework's own denylist syntax (`Bash(cmd*)` for claude's `--disallowedTools`, `--deny-tool='shell(cmd:*)'` for copilot). opencode has no CLI-level tool denylist (its `permission.bash` rules are config-file only), so the opencode invocation carries no denylist and `framework_caveat()` prints a warning about this at install time instead.
+
+### Multi-framework support
+
+- `SUPPORTED_FRAMEWORKS=(claude copilot opencode)` at the top of `setup.sh` is the source of truth for what's supported, and doubles as the auto-detect priority order.
+- Framework selection precedence (`select_framework()`): `--framework=NAME` flag > `FRAMEWORK=` in `~/.config/reed/reed.conf` (sourced directly — it's a plain `KEY=value` shell file, not JSON/YAML, to avoid adding a `jq`/`yq` dependency to a dependency-free installer) > first of `SUPPORTED_FRAMEWORKS` found on `$PATH` > `claude` as a last-resort default.
+- `invoke_line(fw, args_expr)` builds the literal per-framework command line. `args_expr` must be passed as a **plain, unescaped** token (`$argv` for fish, `$*` for bash/zsh) — bash single-quotes already suppress expansion when it's passed as a function argument, so adding a backslash bakes a literal `\` into the generated hook file instead of protecting anything (this was a real bug caught by testing the generated fish hook in an actual fish process, not just reading the printed heredoc — always runtime-test generated hooks after touching `invoke_line` or the block generators).
+- The three block generators (`fish_block`, `rc_block`, `zsh_block`) each call `invoke_line` with their shell's own args token; that's the only place shell-specific arg-forwarding syntax should live.
+- Adding a fourth framework: add its name to `SUPPORTED_FRAMEWORKS`, add a case to `invoke_line`, add a `nuke_list_<fw>` formatter if it has a CLI-level denylist (otherwise add a case to `framework_caveat` instead), and verify its actual flags against `<fw> --help`/`man` rather than assuming — CLI flag names for these tools are not standardized and have been wrong in web search results before.
+- Any `--flag` on the `setup.sh` command line that doesn't match one of reed's own options (checked first in the arg-parsing `case`) falls into the catch-all `--*)` branch and is collected into `EXTRA_ARGS`, then baked verbatim into the generated hook via `extra_args_str()` (each token individually double-quoted, so a value containing spaces still lands as one argument at runtime — verified by sourcing a generated hook and echoing `$argv`/`$@` back, not just by reading the printed heredoc). `invoke_line` splices `extra` into a different position per framework because each CLI's flag/positional ordering differs (e.g. claude's prompt is positional after `--`, copilot's is the argument to `-p`, so `extra` must not land between `-p` and its value).
 
 ## Testing changes
 
@@ -29,7 +38,20 @@ There's no test suite. Verify changes by running the script with a forced `$SHEL
 SHELL=/usr/bin/fish ./setup.sh --dry-run
 SHELL=/usr/bin/zsh ./setup.sh --dry-run
 SHELL=/usr/bin/bash ./setup.sh --dry-run
+SHELL=/usr/bin/fish ./setup.sh --dry-run --framework=copilot
+SHELL=/usr/bin/fish ./setup.sh --dry-run --framework=opencode
+./setup.sh --list-frameworks
 bash -n setup.sh   # syntax check
+```
+
+Printed heredoc output isn't proof the generated hook is *correct* — arg-forwarding bugs (e.g. a literal backslash baked into `$argv`) only show up when the hook actually runs. After touching `invoke_line` or a block generator, source the generated file in the real shell and call the hook function with a stubbed-out framework command:
+
+```bash
+fish -c '
+source ~/.config/fish/functions/fish_command_not_found.fish
+function claude; echo "CALLED WITH: $argv"; end
+fish_command_not_found not-a-real-command --with args
+'
 ```
 
 To test a real install/uninstall round-trip without touching your actual dotfiles, override `$HOME` too:

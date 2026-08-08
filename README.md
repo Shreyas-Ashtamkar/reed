@@ -1,8 +1,8 @@
 # reed
 
-Your shell, with a fallback to Claude when a command doesn't exist.
+Your shell, with a fallback to an AI CLI when a command doesn't exist.
 
-`reed` is not a new shell. It's a tiny hook installed into the shell you already use — fish, bash, or zsh, with your full existing config, plugins, prompt, aliases, and environment untouched. The only thing that changes: if you type something that isn't a real command, instead of `command not found`, `reed` sends it to `claude -p` and prints the answer right there in your terminal.
+`reed` is not a new shell. It's a tiny hook installed into the shell you already use — fish, bash, or zsh, with your full existing config, plugins, prompt, aliases, and environment untouched. The only thing that changes: if you type something that isn't a real command, instead of `command not found`, `reed` sends it to an AI CLI (Claude Code, GitHub Copilot CLI, or opencode) and prints the answer right there in your terminal.
 
 ```
 ~/proj on main
@@ -41,11 +41,46 @@ Most shells already expose a hook for "the user typed something that isn't a com
 1. You type into your normal shell — fish, bash, or zsh, whichever `$SHELL` already is.
 2. The shell resolves the first token against `$PATH`, builtins, aliases, and functions, same as always.
 3. **Resolved** → runs normally. `reed` is never involved.
-4. **Not resolved** → the shell's `command_not_found`-style hook fires, `reed` catches it, and forwards the full input line to `claude -p --permission-mode auto`. Claude can act autonomously — running commands, reading files — without stopping to ask permission for each step, the way it would in an interactive session.
+4. **Not resolved** → the shell's `command_not_found`-style hook fires, `reed` catches it, and forwards the full input line to your configured AI CLI in its non-interactive, auto-approve mode. It can act autonomously — running commands, reading files — without stopping to ask permission for each step, the way it would in an interactive session.
 
-**Except for nuke-able commands.** `rm -rf`, `dd`, `mkfs`, `shutdown`/`reboot`/`poweroff`/`halt`, and force-pushes (`git push --force`/`-f`) are passed via `--disallowedTools` and are never auto-run, no matter what auto mode allows elsewhere. Those always require you to run them yourself.
+**Except for nuke-able commands.** `rm -rf`, `dd`, `mkfs`, `shutdown`/`reboot`/`poweroff`/`halt`, and force-pushes (`git push --force`/`-f`) are denylisted and never auto-run, no matter what auto mode allows elsewhere. Those always require you to run them yourself. This denylist is enforced via CLI flags for Claude Code and Copilot CLI; opencode's tool permissions are config-file-only (see [Frameworks](#frameworks) below).
 
 Because this rides on a hook the shell already calls, there's no wrapper process, no re-parsing of shell syntax, and no shell-specific reimplementation of pipes, redirects, or job control — you keep the real thing.
+
+## Frameworks
+
+`reed` supports three AI CLIs:
+
+| Framework | Invocation |
+|---|---|
+| [Claude Code](https://claude.com/product/claude-code) (`claude`) | `claude -p --permission-mode auto --disallowedTools "..."` |
+| [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli) (`copilot`) | `copilot -p "..." --allow-all-tools --deny-tool='shell(...)'` |
+| [opencode](https://opencode.ai) (`opencode`) | `opencode run --auto "..."` |
+
+Which one gets installed, in order of precedence:
+
+1. `--framework=NAME` on the `setup.sh` command line
+2. `FRAMEWORK=NAME` in `~/.config/reed/reed.conf`
+3. auto-detected: the first of claude/copilot/opencode found on `$PATH`
+4. `claude`, as a last-resort default
+
+Run `./setup.sh --list-frameworks` to see what's installed and what would be picked. To pin a choice, copy the example config created on install:
+
+```bash
+cp ~/.config/reed/reed.conf.example ~/.config/reed/reed.conf
+# then edit FRAMEWORK=... in that file
+```
+
+opencode's tool-permission denylist lives in its own config file, not CLI flags, so `reed` can't enforce the nuke-tools denylist for it the way it does for claude/copilot — harden the `permission.bash` rules in your [opencode config](https://opencode.ai/docs/permissions/) if you use it.
+
+### Passing extra flags to the underlying CLI
+
+Any `--flag` on the `setup.sh` command line that isn't one of reed's own options is passed through verbatim and baked into the generated hook's invocation. Useful for pinning a model, adding an allowed directory, or adding your own tool rules:
+
+```bash
+./setup.sh --framework=copilot --deny-tool='shell(curl:*)'
+./setup.sh --framework=claude --model=opus
+```
 
 ## Installation
 
