@@ -31,6 +31,15 @@ The whole project is currently the single `setup.sh` script plus `README.md`.
 - Any `--flag` on the `setup.sh` command line that doesn't match one of reed's own options (checked first in the arg-parsing `case`) falls into the catch-all `--*)` branch and is collected into `EXTRA_ARGS`, then baked verbatim into the generated hook via `extra_args_str()` (each token individually double-quoted, so a value containing spaces still lands as one argument at runtime — verified by sourcing a generated hook and echoing `$argv`/`$@` back, not just by reading the printed heredoc). `invoke_line` splices `extra` into a different position per framework because each CLI's flag/positional ordering differs (e.g. claude's prompt is positional after `--`, copilot's is the argument to `-p`, so `extra` must not land between `-p` and its value).
 - `SYSTEM_PROMPT` (top of `setup.sh`, ~50 words) tells the model it's running as a shell fallback agent, not an interactive session. It's only spliced into `invoke_line`'s claude branch via `--append-system-prompt` (append, not `--system-prompt`, so Claude Code's default system prompt/tool behavior stays intact) — verified against `claude --help` that the flag exists and against a live `claude -p --append-system-prompt ...` call that it's accepted. Copilot and opencode have no CLI flag for an inline system prompt (checked both `--help` outputs; copilot's `--agent <name>` references a saved agent config, not inline text), so `framework_caveat()` notes this instead of silently doing nothing.
 
+### Pre-flight test gate
+
+`setup.sh` runs `tests/run.sh` before every install/uninstall (dry-run included) and aborts with exit 1 if it fails, so a broken checkout can't silently install a broken hook. `--force` skips this and is deliberately compatible with `--dry-run` (`--dry-run --force` still previews normally, just without the gate).
+
+- `TESTS_SCRIPT="${REED_TESTS_SCRIPT:-$SCRIPT_DIR/tests/run.sh}"` — the path is overridable via env var *specifically* so the gate itself can be tested against a stub instead of the real suite (see below). `run_preflight_tests()` treats a missing tests script as a warning, not a hard failure — someone may have `setup.sh` without the rest of the repo.
+- The gate call sits immediately after the arg-parsing loop, before framework selection or any `Using framework:`/install-preview output — a failed gate must abort before anything else runs, not partway through.
+- **Recursion hazard, read before touching this**: `tests/run.sh` invokes `setup.sh` ~30+ times across its assertions. If those invocations don't pass `--force`, each one triggers a full nested run of `tests/run.sh` — which itself makes ~30+ more `setup.sh` calls — for exponential blowup. `run_setup()` (the test helper) always prepends `--force`, and every raw `bash -c "... '$SETUP' ..."` call in the suite has `--force` hand-added. **Any new `setup.sh` invocation added to `tests/run.sh` must include `--force` too** — there is no test for "forgot to add `--force` somewhere" other than the suite hanging or ballooning in runtime, so when in doubt run it under `timeout` while iterating.
+- The gate's own behavior (aborts on failure, proceeds on success, `--force` skips it, missing-script warns) is tested in the "pre-flight test gate" section of `tests/run.sh` via `REED_TESTS_SCRIPT` pointed at small inline fake pass/fail stub scripts — never at the real suite, for the same recursion reason.
+
 ## Testing changes
 
 `tests/run.sh` is the test suite — pure bash, no external framework (bats etc. would be a new dependency; the config-format decision above already rejected that trade-off once). Run it after any change to `setup.sh`:
@@ -41,17 +50,17 @@ bash tests/run.sh
 
 It's a black-box suite against `setup.sh`: syntax check, CLI surface (`--help`/`--version`/`--list-frameworks`), framework selection precedence (tested with a **restricted `$PATH`** containing fake stub binaries, not whatever happens to be installed on the dev machine), dry-run content per shell×framework combination, real install/uninstall round trips with idempotency and config-example non-clobber checks, and — the category that matters most — **runtime argument forwarding**, by sourcing the actually-generated hook file in a real fish/bash/zsh process with a stubbed framework function and asserting on what arrives. Printed heredoc output is not proof a generated hook is *correct*; a real bug (a literal backslash baked into `$argv`) only showed up once a generated hook was sourced and run, which is why that category exists and should be extended, not skipped, when touching `invoke_line` or a block generator. fish/zsh-specific tests skip (not fail) if that shell isn't installed in the environment running the suite.
 
-For quick one-off checks while iterating, the manual `--dry-run` invocations still work and are faster than the full suite:
+For quick one-off checks while iterating, `setup.sh --dry-run` still works — but note it now runs the full suite as a pre-flight gate by default (see below), so add `--force` for a fast manual check that skips that:
 
 ```bash
-SHELL=/usr/bin/fish ./setup.sh --dry-run
-SHELL=/usr/bin/fish ./setup.sh --dry-run --framework=copilot
+SHELL=/usr/bin/fish ./setup.sh --dry-run --force
+SHELL=/usr/bin/fish ./setup.sh --dry-run --force --framework=copilot
 bash -n setup.sh   # syntax check
 ```
 
 To test a real install/uninstall round-trip without touching your actual dotfiles, override `$HOME` too:
 
 ```bash
-HOME=/tmp/reed-test SHELL=/usr/bin/fish ./setup.sh
-HOME=/tmp/reed-test SHELL=/usr/bin/fish ./setup.sh --uninstall
+HOME=/tmp/reed-test SHELL=/usr/bin/fish ./setup.sh --force
+HOME=/tmp/reed-test SHELL=/usr/bin/fish ./setup.sh --force --uninstall
 ```

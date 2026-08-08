@@ -53,10 +53,15 @@ trap cleanup EXIT
 
 # Runs setup.sh with the given HOME/SHELL/args, capturing combined
 # stdout+stderr into $out and exit code into $rc. PATH is left as-is unless
-# the caller overrides it (see PATH-controlled tests below).
+# the caller overrides it (see PATH-controlled tests below). Always passes
+# --force: setup.sh now runs this very suite as a pre-flight gate by
+# default, and without --force here every one of these calls would spawn a
+# full nested run of tests/run.sh (which itself spawns more...). The gate
+# itself is tested separately, in isolation, via REED_TESTS_SCRIPT stubs —
+# never remove --force from this helper to "test the real gate" instead.
 run_setup() {
     local home="$1" shell="$2"; shift 2
-    out=$(HOME="$home" SHELL="$shell" "$SETUP" "$@" 2>&1)
+    out=$(HOME="$home" SHELL="$shell" "$SETUP" --force "$@" 2>&1)
     rc=$?
 }
 
@@ -92,19 +97,19 @@ rm -f "$FAKE_BIN"/claude "$FAKE_BIN"/copilot "$FAKE_BIN"/opencode
 make_stub copilot
 make_stub opencode
 home="$(tmp_home)"
-out=$(HOME="$home" SHELL=/usr/bin/fish PATH="$SAFE_PATH" "$SETUP" --dry-run 2>&1); rc=$?
+out=$(HOME="$home" SHELL=/usr/bin/fish PATH="$SAFE_PATH" "$SETUP" --force --dry-run 2>&1); rc=$?
 assert_contains "$out" "Using framework: copilot" "auto-detect skips absent claude, picks next available (copilot)"
 
 # Nothing on PATH -> falls back to claude (with a warning), even though absent
 rm -f "$FAKE_BIN"/copilot "$FAKE_BIN"/opencode
 home="$(tmp_home)"
-out=$(HOME="$home" SHELL=/usr/bin/fish PATH="$SAFE_PATH" "$SETUP" --dry-run 2>&1); rc=$?
+out=$(HOME="$home" SHELL=/usr/bin/fish PATH="$SAFE_PATH" "$SETUP" --force --dry-run 2>&1); rc=$?
 assert_contains "$out" "Using framework: claude" "no framework on PATH falls back to claude"
 assert_contains "$out" "'claude' CLI not found on PATH" "warns when fallback framework isn't installed"
 
 # --framework= flag wins over everything
 home="$(tmp_home)"
-out=$(HOME="$home" SHELL=/usr/bin/fish PATH="$SAFE_PATH" "$SETUP" --dry-run --framework=opencode 2>&1); rc=$?
+out=$(HOME="$home" SHELL=/usr/bin/fish PATH="$SAFE_PATH" "$SETUP" --force --dry-run --framework=opencode 2>&1); rc=$?
 assert_contains "$out" "Using framework: opencode" "--framework= flag overrides auto-detect"
 
 # config file overrides auto-detect (but not the --framework= flag)
@@ -195,7 +200,7 @@ real_round_trip() {
         bash) installed_path="$home/.bashrc" ;;
     esac
 
-    out=$(HOME="$home" SHELL="/usr/bin/$shell" bash -c "echo y | '$SETUP' --framework='$fw'" 2>&1); rc=$?
+    out=$(HOME="$home" SHELL="/usr/bin/$shell" bash -c "echo y | '$SETUP' --force --framework='$fw'" 2>&1); rc=$?
     if [[ ! -f "$installed_path" ]]; then
         fail "$shell/$fw: install did not create $installed_path"
         return
@@ -216,7 +221,7 @@ real_round_trip() {
         assert_contains "$(cat "$example")" "#FRAMEWORK=claude" "$shell/$fw: config example has expected template line"
         echo "# sentinel" >> "$example"
         run_setup "$home" "/usr/bin/$shell" --uninstall <<< "y" >/dev/null
-        HOME="$home" SHELL="/usr/bin/$shell" bash -c "echo y | '$SETUP' --framework='$fw'" >/dev/null 2>&1
+        HOME="$home" SHELL="/usr/bin/$shell" bash -c "echo y | '$SETUP' --force --framework='$fw'" >/dev/null 2>&1
         assert_contains "$(cat "$example")" "# sentinel" "$shell/$fw: existing config example is not clobbered on reinstall"
         # restore clean state for the uninstall test below
         rm -f "$example"
@@ -225,7 +230,7 @@ real_round_trip() {
     fi
 
     # uninstall removes it
-    out=$(HOME="$home" SHELL="/usr/bin/$shell" bash -c "echo y | '$SETUP' --uninstall" 2>&1); rc=$?
+    out=$(HOME="$home" SHELL="/usr/bin/$shell" bash -c "echo y | '$SETUP' --force --uninstall" 2>&1); rc=$?
     case "$shell" in
         fish)
             [[ ! -f "$installed_path" ]] && pass || fail "$shell/$fw: uninstall did not remove hook file"
@@ -252,7 +257,7 @@ echo "== runtime argument forwarding (sourced hooks in real shells) =="
 
 if command -v fish >/dev/null 2>&1; then
     home="$(tmp_home)"
-    HOME="$home" SHELL=/usr/bin/fish bash -c "echo y | '$SETUP' --framework=claude --add-dir='/some path/with space' --model=opus" >/dev/null 2>&1
+    HOME="$home" SHELL=/usr/bin/fish bash -c "echo y | '$SETUP' --force --framework=claude --add-dir='/some path/with space' --model=opus" >/dev/null 2>&1
     hook="$home/.config/fish/functions/fish_command_not_found.fish"
     captured=$(fish -c "
         source '$hook'
@@ -271,7 +276,7 @@ else
 fi
 
 home="$(tmp_home)"
-HOME="$home" SHELL=/usr/bin/bash bash -c "echo y | '$SETUP' --framework=copilot --add-dir='/some path/with space'" >/dev/null 2>&1
+HOME="$home" SHELL=/usr/bin/bash bash -c "echo y | '$SETUP' --force --framework=copilot --add-dir='/some path/with space'" >/dev/null 2>&1
 captured=$(bash -c "
     copilot() { for a in \"\$@\"; do echo \"ARG<\$a>\"; done; }
     source '$home/.bashrc'
@@ -282,7 +287,7 @@ assert_contains "$captured" 'ARG<not-a-real-cmd --flag>' "bash: attempted comman
 
 if command -v zsh >/dev/null 2>&1; then
     home="$(tmp_home)"
-    HOME="$home" SHELL=/usr/bin/zsh bash -c "echo y | '$SETUP' --framework=opencode" >/dev/null 2>&1
+    HOME="$home" SHELL=/usr/bin/zsh bash -c "echo y | '$SETUP' --force --framework=opencode" >/dev/null 2>&1
     captured=$(zsh -c "
         opencode() { for a in \"\$@\"; do echo \"ARG<\$a>\"; done; }
         source '$home/.zshrc'
@@ -293,6 +298,45 @@ if command -v zsh >/dev/null 2>&1; then
 else
     skip "zsh runtime forwarding test (zsh not installed)"
 fi
+
+echo "== pre-flight test gate =="
+# Tested in isolation via REED_TESTS_SCRIPT stubs, never against the real
+# tests/run.sh — pointing setup.sh's gate at the real suite here would spawn
+# a nested run of this very suite. See the note on run_setup() above.
+
+fake_pass="$(tmp_home)/fake-pass.sh"
+printf '#!/usr/bin/env bash\necho "fake suite: all good"\nexit 0\n' > "$fake_pass"
+chmod +x "$fake_pass"
+
+fake_fail="$(tmp_home)/fake-fail.sh"
+printf '#!/usr/bin/env bash\necho "fake suite: boom"\nexit 1\n' > "$fake_fail"
+chmod +x "$fake_fail"
+
+home="$(tmp_home)"
+out=$(REED_TESTS_SCRIPT="$fake_fail" HOME="$home" SHELL=/usr/bin/fish "$SETUP" --dry-run 2>&1); rc=$?
+assert_contains "$out" "fake suite: boom" "gate: failing pre-flight suite's output is shown"
+assert_contains "$out" "Pre-flight tests failed" "gate: failure message shown"
+assert_eq "$rc" "1" "gate: aborts (exit 1) when pre-flight tests fail"
+assert_not_contains "$out" "Using framework" "gate: install preview never runs after a failed gate"
+
+home="$(tmp_home)"
+out=$(REED_TESTS_SCRIPT="$fake_pass" HOME="$home" SHELL=/usr/bin/fish "$SETUP" --dry-run 2>&1); rc=$?
+assert_contains "$out" "Pre-flight tests passed" "gate: success message shown"
+assert_contains "$out" "Using framework" "gate: install preview runs after a passing gate"
+assert_eq "$rc" "0" "gate: exits 0 when pre-flight tests pass"
+
+home="$(tmp_home)"
+out=$(REED_TESTS_SCRIPT="$fake_fail" HOME="$home" SHELL=/usr/bin/fish "$SETUP" --dry-run --force 2>&1); rc=$?
+assert_contains "$out" "Skipping pre-flight tests (--force)" "gate: --force announces the skip"
+assert_not_contains "$out" "fake suite" "gate: --force never invokes the pre-flight suite at all"
+assert_contains "$out" "Using framework" "gate: --force + --dry-run still previews normally"
+assert_eq "$rc" "0" "gate: --force + --dry-run exits 0 even though the (skipped) suite would fail"
+
+home="$(tmp_home)"
+out=$(REED_TESTS_SCRIPT="$(tmp_home)/does-not-exist.sh" HOME="$home" SHELL=/usr/bin/fish "$SETUP" --dry-run 2>&1); rc=$?
+assert_contains "$out" "test suite not found" "gate: missing tests script warns instead of failing"
+assert_contains "$out" "Using framework" "gate: missing tests script does not block install preview"
+assert_eq "$rc" "0" "gate: missing tests script still exits 0"
 
 echo
 echo "== summary =="

@@ -102,6 +102,13 @@ Requires the [Claude Code CLI](https://claude.com/product/claude-code) (`claude`
 
 Nothing is installed as your login shell. `reed` is not a binary in `$PATH`; it's a function inside the shell you already have.
 
+Before installing or uninstalling (`--dry-run` included), `setup.sh` runs its own test suite (`tests/run.sh`) and refuses to proceed if it fails — a broken checkout can't silently install a broken hook. Pass `--force` to skip this (safe to combine with `--dry-run`):
+
+```bash
+./setup.sh --force
+./setup.sh --dry-run --force
+```
+
 ### fish, by hand
 
 If you'd rather see exactly what gets installed, this is the whole thing:
@@ -121,7 +128,7 @@ That's the entire integration for fish users. `reed`'s installer does this for y
 bash tests/run.sh
 ```
 
-Runs the test suite — a black-box bash script with no external dependencies. See the "Testing changes" section in `CLAUDE.md` for what it covers.
+Runs the test suite — a black-box bash script with no external dependencies. `setup.sh` also runs this automatically before every install/uninstall (see above); running it directly is faster for iterating. See the "Testing changes" section in `CLAUDE.md` for what it covers.
 
 ## Status
 

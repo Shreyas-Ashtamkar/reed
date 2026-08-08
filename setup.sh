@@ -10,6 +10,10 @@ MARK_END="# <<< reed <<<"
 
 CONFIG_FILE="$HOME/.config/reed/reed.conf"
 
+# Overridable so the test suite can point this at a stub script when testing
+# the pre-flight gate itself, without recursively re-running the real suite.
+TESTS_SCRIPT="${REED_TESTS_SCRIPT:-$SCRIPT_DIR/tests/run.sh}"
+
 # Supported AI frameworks, in default selection priority (used when nothing
 # is configured and more than one is found on PATH).
 SUPPORTED_FRAMEWORKS=(claude copilot opencode)
@@ -40,11 +44,17 @@ Options:
   --list-frameworks   Show supported frameworks and which are installed
   --dry-run           Show what would change, without changing anything
   --uninstall         Remove the reed hook from your shell config
+  --force             Skip the pre-flight test suite (combine freely with
+                      --dry-run)
   --version           Print the reed version
   --help              Show this help text
 
 With no options, installs the hook into whichever shell \$SHELL points to
 (fish, zsh, or bash), after a single confirmation.
+
+Before installing or uninstalling (--dry-run included), reed runs its own
+test suite (tests/run.sh) and refuses to proceed if it fails, so a broken
+checkout can't silently install a broken hook. Pass --force to skip this.
 
 Any other --flag not listed above is passed through verbatim and baked into
 the generated hook's CLI invocation, e.g.:
@@ -63,6 +73,19 @@ EOF
 
 detect_shell() {
     basename "${SHELL:-}"
+}
+
+run_preflight_tests() {
+    if [[ ! -f "$TESTS_SCRIPT" ]]; then
+        echo "Warning: test suite not found at $TESTS_SCRIPT; skipping pre-flight checks." >&2
+        return 0
+    fi
+    echo "Running pre-flight tests (use --force to skip)..."
+    if bash "$TESTS_SCRIPT"; then
+        echo "Pre-flight tests passed."
+        return 0
+    fi
+    return 1
 }
 
 available_frameworks() {
@@ -316,6 +339,7 @@ uninstall_rc() {
 
 DRY_RUN=0
 ACTION="install"
+FORCE=0
 FRAMEWORK_OVERRIDE=""
 EXTRA_ARGS=()
 
@@ -325,6 +349,7 @@ for arg in "$@"; do
         --version) echo "reed $VERSION"; exit 0 ;;
         --dry-run) DRY_RUN=1 ;;
         --uninstall) ACTION="uninstall" ;;
+        --force) FORCE=1 ;;
         --framework=*) FRAMEWORK_OVERRIDE="${arg#--framework=}" ;;
         --list-frameworks)
             echo "Supported frameworks: ${SUPPORTED_FRAMEWORKS[*]}"
@@ -342,6 +367,13 @@ for arg in "$@"; do
         *) echo "Unknown option: $arg" >&2; usage >&2; exit 1 ;;
     esac
 done
+
+if [[ "$FORCE" == 1 ]]; then
+    echo "Skipping pre-flight tests (--force)."
+elif ! run_preflight_tests; then
+    echo "Pre-flight tests failed. Aborting. Pass --force to skip this check." >&2
+    exit 1
+fi
 
 if [[ "${#EXTRA_ARGS[@]}" -gt 0 ]]; then
     echo "Passing through to the underlying CLI: ${EXTRA_ARGS[*]}"
