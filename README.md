@@ -58,7 +58,7 @@ On first install, `setup.sh` runs `./configure.sh` for you to create it (interac
 | `FRAMEWORK` | Primary AI CLI (`claude`/`copilot`/`opencode`). Blank = auto-detect the first available, in that priority order. |
 | `FALLBACK_FRAMEWORK` | Used only if the primary is unset/unavailable. Blank = none — reed steps aside to your shell's normal "command not found". |
 | `MODEL` | Model id/alias, passed via each CLI's own `--model` flag. |
-| `EXTRA_FLAGS` | Raw CLI flags/args inserted before the prompt, e.g. `--add-dir /some/path`. |
+| `EXTRA_FLAGS` | Raw CLI flags/args inserted before the prompt, e.g. `--add-dir /some/path`. Space-separated simple tokens only — a value containing a space itself (e.g. a path with spaces) isn't preserved as one token. |
 | `AUTO_APPROVE` | `yes`/`no` — auto-approve tool calls (yolo mode) instead of the CLI's normal interactive permission prompts, which don't work from a non-interactive hook anyway. |
 | `CONFIRM_BEFORE_RUN` | `yes`/`no` — ask y/N before invoking the AI at all, on every miss. |
 | `QUIET` | `yes`/`no` — suppress reed's own "routing to `<framework>`" status line. |

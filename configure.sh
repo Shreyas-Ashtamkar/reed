@@ -63,7 +63,7 @@ fi
 FRAMEWORK="$(ask "Primary framework (blank = auto-detect, priority: ${SUPPORTED_FRAMEWORKS[*]})" "")"
 FALLBACK_FRAMEWORK="$(ask "Fallback framework, used only if the primary is unavailable (blank = none)" "")"
 MODEL="$(ask "Model override, passed via --model (blank = framework default)" "")"
-EXTRA_FLAGS="$(ask "Extra raw CLI flags before the prompt, e.g. '--effort high' (blank = none)" "")"
+EXTRA_FLAGS="$(ask "Extra raw CLI flags before the prompt, space-separated simple tokens only — e.g. '--effort high', no spaces within a single value (blank = none)" "")"
 AUTO_APPROVE="$(ask "Auto-approve tool calls instead of prompting? (yes/no)" "yes")"
 CONFIRM_BEFORE_RUN="$(ask "Ask y/N before invoking the AI on every miss? (yes/no)" "no")"
 QUIET="$(ask "Suppress reed's 'routing to <framework>' status line? (yes/no)" "no")"
@@ -91,6 +91,8 @@ FALLBACK_FRAMEWORK=$(dquote "$FALLBACK_FRAMEWORK")
 MODEL=$(dquote "$MODEL")
 
 # Extra raw CLI flags/args inserted before the prompt, e.g. "--effort high".
+# Space-separated simple tokens only — a value containing a space itself
+# (e.g. a path) is NOT preserved as one token, it gets split too.
 EXTRA_FLAGS=$(dquote "$EXTRA_FLAGS")
 
 # yes/no — auto-approve tool calls (yolo mode) instead of the framework's

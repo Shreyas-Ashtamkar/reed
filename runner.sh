@@ -139,6 +139,12 @@ build_cmd() {
             [[ -n "$MODEL" ]] && cmd+=(--model "$MODEL")
             # EXTRA_FLAGS is a raw user-supplied flag string — word-splitting
             # is intentional here, it's how it becomes separate argv tokens.
+            # Limitation: a value containing a space (e.g. a path) is NOT
+            # preserved as one token — quotes inside EXTRA_FLAGS are not
+            # re-interpreted by word-splitting, they become literal
+            # characters in the split tokens. Only space-separated *simple*
+            # tokens are supported (e.g. "--effort high"); use MODEL for a
+            # single value, or a path with no spaces.
             # shellcheck disable=SC2206
             [[ -n "$EXTRA_FLAGS" ]] && cmd+=($EXTRA_FLAGS)
             cmd+=(-- "$prompt")
