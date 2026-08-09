@@ -47,42 +47,52 @@ Most shells already expose a hook for "the user typed something that isn't a com
 
 Because this rides on a hook the shell already calls, there's no wrapper process, no re-parsing of shell syntax, and no shell-specific reimplementation of pipes, redirects, or job control — you keep the real thing.
 
-## Frameworks
+## Configuration
 
-`reed` supports three AI CLIs:
+The installed hook is a one-line trampoline that forwards every miss to `~/.config/reed/runner.sh`, which re-reads `~/.config/reed/reed.conf` *on every invocation*. That means every setting below — which framework runs, its model, its flags, whether it auto-approves tool calls — is controlled by editing that one file. No reinstall, ever.
 
-| Framework | Invocation |
+On first install, `setup.sh` runs `./configure.sh` for you to create it (interactively if your terminal's a TTY, with sane defaults otherwise). Run `./configure.sh` yourself any time to change it, or `./setup.sh --configure` to regenerate it from scratch.
+
+| Key | What it controls |
 |---|---|
-| [Claude Code](https://claude.com/product/claude-code) (`claude`) | `claude -p --permission-mode auto --disallowedTools "..." --append-system-prompt "..."` |
-| [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli) (`copilot`) | `copilot -p "..." --allow-all-tools --deny-tool='shell(...)'` |
-| [opencode](https://opencode.ai) (`opencode`) | `opencode run --auto "..."` |
+| `FRAMEWORK` | Primary AI CLI (`claude`/`copilot`/`opencode`). Blank = auto-detect the first available, in that priority order. |
+| `FALLBACK_FRAMEWORK` | Used only if the primary is unset/unavailable. Blank = none — reed steps aside to your shell's normal "command not found". |
+| `MODEL` | Model id/alias, passed via each CLI's own `--model` flag. |
+| `EXTRA_FLAGS` | Raw CLI flags/args inserted before the prompt, e.g. `--add-dir /some/path`. Space-separated simple tokens only — a value containing a space itself (e.g. a path with spaces) isn't preserved as one token. |
+| `AUTO_APPROVE` | `yes`/`no` — auto-approve tool calls (yolo mode) instead of the CLI's normal interactive permission prompts, which don't work from a non-interactive hook anyway. |
+| `CONFIRM_BEFORE_RUN` | `yes`/`no` — ask y/N before invoking the AI at all, on every miss. |
+| `QUIET` | `yes`/`no` — suppress reed's own "routing to `<framework>`" status line. |
+| `TIMEOUT` | Seconds before killing the AI (needs `timeout` on `$PATH`). Blank = no limit. |
+| `LOG_FILE` | Path to append one line of invocation metadata (timestamp, cwd, framework, command) per miss. Never logs the AI's response. |
+| `SYSTEM_PROMPT_EXTRA` | Extra text appended after reed's built-in shell-fallback system prompt. Claude only. |
+| `NUKE_CMDS_EXTRA` | Extra destructive command stems, appended to the built-in denylist. Claude/copilot only. |
+| `EXCLUDE_CMDS` | Commands reed should never intercept — falls through to the real "command not found" immediately. Also catches a `sudo`-prefixed miss (e.g. `docker` in the list also excludes `sudo docker ps`). |
 
-Which one gets installed, in order of precedence:
+Only one framework is ever primary — reed never silently picks between multiple installed CLIs at random; resolution is always primary → fallback → step aside, re-evaluated fresh on every call (so installing a higher-priority CLI later self-heals without touching config).
 
-1. `--framework=NAME` on the `setup.sh` command line
-2. `FRAMEWORK=NAME` in `~/.config/reed/reed.conf`
-3. auto-detected: the first of claude/copilot/opencode found on `$PATH`
-4. `claude`, as a last-resort default
+Run `./setup.sh --list-frameworks` to see what's installed and what would be selected right now.
 
-Run `./setup.sh --list-frameworks` to see what's installed and what would be picked. To pin a choice, copy the example config created on install:
+### `--framework=` and passthrough flags on `setup.sh`
 
-```bash
-cp ~/.config/reed/reed.conf.example ~/.config/reed/reed.conf
-# then edit FRAMEWORK=... in that file
-```
+`./setup.sh --framework=NAME` sets `FRAMEWORK` in `reed.conf` (creating it via `configure.sh` first if needed) rather than baking a choice into the hook — so switching frameworks later is just editing that file, no `--uninstall` required.
 
-opencode's tool-permission denylist lives in its own config file, not CLI flags, so `reed` can't enforce the nuke-tools denylist for it the way it does for claude/copilot — harden the `permission.bash` rules in your [opencode config](https://opencode.ai/docs/permissions/) if you use it.
-
-Claude Code also gets a short (~50-word) system prompt via `--append-system-prompt`, telling it it's being invoked as a shell fallback agent rather than in an interactive session — this nudges it toward terse, terminal-appropriate answers. Copilot CLI and opencode have no CLI flag for an inline system prompt, so this isn't applied for them.
-
-### Passing extra flags to the underlying CLI
-
-Any `--flag` on the `setup.sh` command line that isn't one of reed's own options is passed through verbatim and baked into the generated hook's invocation. Useful for pinning a model, adding an allowed directory, or adding your own tool rules:
+Any other `--flag` not recognized by `setup.sh` is folded into `EXTRA_FLAGS` in `reed.conf`:
 
 ```bash
-./setup.sh --framework=copilot --deny-tool='shell(curl:*)'
 ./setup.sh --framework=claude --model=opus
 ```
+
+## Frameworks
+
+`reed` supports three AI CLIs, each with real (`--help`-verified) flags for auto-approve and model selection:
+
+| Framework | Invocation shape |
+|---|---|
+| [Claude Code](https://claude.com/product/claude-code) (`claude`) | `claude -p --permission-mode auto --disallowedTools "..." --append-system-prompt "..." --model "..." -- "<prompt>"` |
+| [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli) (`copilot`) | `copilot -p "<prompt>" --allow-all-tools --deny-tool="shell(...)" --model "..."` |
+| [opencode](https://opencode.ai) (`opencode`) | `opencode run --auto --model "..." "<prompt>"` |
+
+opencode's tool-permission denylist lives in its own config file, not CLI flags, so `reed` can't enforce `NUKE_CMDS`/`NUKE_CMDS_EXTRA` for it the way it does for claude/copilot — harden the `permission.bash` rules in your [opencode config](https://opencode.ai/docs/permissions/) if you use it. Same caveat for `SYSTEM_PROMPT_EXTRA`: only Claude Code has a CLI flag for an inline system prompt.
 
 ## Installation
 
@@ -100,7 +110,7 @@ cd reed
 
 If detection ever gets it wrong, force it with `./setup.sh --shell=fish` (or `zsh`/`bash`).
 
-Requires the [Claude Code CLI](https://claude.com/product/claude-code) (`claude`) installed and authenticated — `reed` just shells out to `claude -p`.
+Requires at least one of [Claude Code](https://claude.com/product/claude-code), [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli), or [opencode](https://opencode.ai) installed and authenticated — `reed` just shells out to whichever one resolves (see [Configuration](#configuration)). If none is available, the installed hook steps aside and your shell's normal "command not found" happens.
 
 Nothing is installed as your login shell. `reed` is not a binary in `$PATH`; it's a function inside the shell you already have.
 
@@ -119,11 +129,11 @@ If you'd rather see exactly what gets installed, this is the whole thing:
 ```fish
 # ~/.config/fish/functions/fish_command_not_found.fish
 function fish_command_not_found
-    claude -p --permission-mode auto --disallowedTools "Bash(rm -rf*) Bash(dd*) ..." -- "$argv"
+    "$HOME/.config/reed/runner.sh" $argv
 end
 ```
 
-That's the entire integration for fish users. `reed`'s installer does this for you, plus the bash/zsh equivalents — see `NUKE_TOOLS` in `setup.sh` for the full denylist.
+That's the entire integration for fish users — bash/zsh get the same one-liner with their own handler name (see `hooks/` in this repo). All the actual logic (which framework, which model, denylist, etc.) lives in `~/.config/reed/runner.sh`, a copy of this repo's `runner.sh` that's re-read fresh on every invocation.
 
 ## Development
 
@@ -131,7 +141,7 @@ That's the entire integration for fish users. `reed`'s installer does this for y
 bash tests/run.sh
 ```
 
-Runs the test suite — a black-box bash script with no external dependencies. `setup.sh` also runs this automatically before every install/uninstall (see above); running it directly is faster for iterating. See the "Testing changes" section in `CLAUDE.md` for what it covers.
+Runs the test suite — a black-box bash script with no external dependencies. `setup.sh` also runs this automatically before every install (`--dry-run` included, `--uninstall` excepted — see above); running it directly is faster for iterating. See the "Testing changes" section in `CLAUDE.md` for what it covers.
 
 ## Status
 
